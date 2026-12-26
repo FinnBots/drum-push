@@ -1483,7 +1483,13 @@ if(HEADLESS){ module.exports = { CFG, LEVELS, newRun, stepGame }; }
 /* ======================= DOM / RENDER / INPUT (browser) =================== */
 if(!HEADLESS){
 (function(){
-  const CW=640, CH=480, TOP=34;                       // logical canvas + top HUD strip
+  let CW=640, CH=480; const TOP=34;                       // logical canvas + top HUD strip
+  /* A TALL BOARD ON A PHONE (26 Dec 2026). The rooms are wider than they are tall, so on an upright phone they were a strip 31% of the
+     screen high with 23px drums. FREE play there gets a tall board, and a wide room is shown lying on its side (x and y swapped), which
+     makes every tile about 40% bigger. The room, the moves and the score are the same: SCR turns a direction on the screen into the
+     room's own, and back. Paid keeps the wide board. */
+  let tall=false;
+  const turned=()=>tall && s.w>s.h, SWAP={l:'u',u:'l',r:'d',d:'r'}, SCR=d=>turned()?(SWAP[d]||d):d;
   const cv=document.getElementById('game'), ctx=cv.getContext('2d');
   /* SUPERSAMPLED BACKING STORE (2026-09-25): backed at SS x the game's own size with the
      context scaled by SS, so every existing draw call still works in game units while
@@ -1516,9 +1522,12 @@ if(!HEADLESS){
       const px=(parseFloat(cs.paddingLeft)||0)+(parseFloat(cs.paddingRight)||0);
       const py=(parseFloat(cs.paddingTop)||0)+(parseFloat(cs.paddingBottom)||0);
       return { width:Math.max(0,host.clientWidth-px), height:Math.max(0,host.clientHeight-py) }; })();
+    { const t=box.width>0 && box.width<500 && box.height>box.width*1.05 && !document.body.classList.contains('mode-paid');
+      const w0=t?480:640, h0=t?Math.min(700,Math.round(box.height/box.width*48)*10):480;
+      if(w0!==CW || h0!==CH){ CW=w0; CH=h0; cv.width=CW*SS; cv.height=CH*SS; ctx.setTransform(SS,0,0,SS,0,0); ctx.imageSmoothingEnabled=false; } tall=t; }
     const ar=CW/CH; let w=box.width, h=w/ar; if(h>box.height){ h=box.height; w=h*ar; }
     cv.style.width=Math.max(80,Math.floor(w))+'px'; cv.style.height=Math.max(44,Math.floor(h))+'px'; }
-  addEventListener('resize',fitCanvas); fitCanvas(); setTimeout(fitCanvas,120);
+  addEventListener('resize',fitCanvas); fitCanvas(); setTimeout(fitCanvas,120); setTimeout(fitCanvas,520); setTimeout(fitCanvas,1200);
 
   // ---- audio ----
   let ac=null, muted=false;
@@ -1583,9 +1592,10 @@ if(!HEADLESS){
   const PAD=6, HERO_SRC=512;
   function geom(){ const availH=CH-TOP-PAD*2, availW=CW-16;
     const artMax=Math.floor((hero.naturalWidth||HERO_SRC)/SS);
-    let C=Math.floor(Math.min(availW/s.w, availH/s.h));
+    const bw=turned()?s.h:s.w, bh=turned()?s.w:s.h;      // the room as it lies on the screen
+    let C=Math.floor(Math.min(availW/bw, availH/bh));
     C=Math.max(20,Math.min(artMax,C));
-    const ox=Math.floor((CW - s.w*C)/2), oy=Math.floor(TOP + PAD + (availH - s.h*C)/2);
+    const ox=Math.floor((CW - bw*C)/2), oy=Math.floor(TOP + PAD + (availH - bh*C)/2);
     return { C, ox, oy }; }
 
   function drawFloor(x,y,C){ ctx.fillStyle=((x+y)&1)?'#2a1f26':'#241a20'; ctx.fillRect(x,y,C,C);
@@ -1638,7 +1648,7 @@ if(!HEADLESS){
   }
   function rrect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
   function drawPlayer(x,y,C){
-    const bump = s.bump>0 ? s.bump*0.14*C : 0; const [dx,dy]=dirVec(s.face);
+    const bump = s.bump>0 ? s.bump*0.14*C : 0; const face=SCR(s.face), [dx,dy]=dirVec(face);
     const ox=x - dx*bump, oy=y - dy*bump;
     const bob = (!reduce && active && s.phase==='play') ? Math.sin(s.timeMs/140)*C*0.03 : 0;
     ctx.save(); ctx.globalAlpha=0.3; ctx.fillStyle='#000'; ctx.beginPath(); ctx.ellipse(x+C/2, y+C*0.86, C*0.30, C*0.10, 0,0,7); ctx.fill(); ctx.restore();
@@ -1656,9 +1666,9 @@ if(!HEADLESS){
        at every tile size — it was 3px whether the tile was 20 or 64 */
     const a=Math.max(3,C*0.047), b=Math.max(4,C*0.063);
     ctx.fillStyle='#f2a03d'; ctx.beginPath();
-    if(s.face==='l'){ ctx.moveTo(cxp+a,cyp-b); ctx.lineTo(cxp-a,cyp); ctx.lineTo(cxp+a,cyp+b); }
-    else if(s.face==='r'){ ctx.moveTo(cxp-a,cyp-b); ctx.lineTo(cxp+a,cyp); ctx.lineTo(cxp-a,cyp+b); }
-    else if(s.face==='u'){ ctx.moveTo(cxp-b,cyp+a); ctx.lineTo(cxp,cyp-a); ctx.lineTo(cxp+b,cyp+a); }
+    if(face==='l'){ ctx.moveTo(cxp+a,cyp-b); ctx.lineTo(cxp-a,cyp); ctx.lineTo(cxp+a,cyp+b); }
+    else if(face==='r'){ ctx.moveTo(cxp-a,cyp-b); ctx.lineTo(cxp+a,cyp); ctx.lineTo(cxp-a,cyp+b); }
+    else if(face==='u'){ ctx.moveTo(cxp-b,cyp+a); ctx.lineTo(cxp,cyp-a); ctx.lineTo(cxp+b,cyp+a); }
     else { ctx.moveTo(cxp-b,cyp-a); ctx.lineTo(cxp,cyp+a); ctx.lineTo(cxp+b,cyp-a); }
     ctx.fill();
   }
@@ -1667,21 +1677,21 @@ if(!HEADLESS){
     // background: warehouse gloom + vignette
     const bg=ctx.createLinearGradient(0,0,0,CH); bg.addColorStop(0,'#1b1218'); bg.addColorStop(1,'#100b0f');
     ctx.fillStyle=bg; ctx.fillRect(0,0,CW,CH);
-    const { C, ox, oy } = geom();
+    const { C, ox, oy } = geom(), side=turned();
     const pulse = 0.5+0.5*Math.sin(s.timeMs/380);
     // board tiles
     for(let y=0;y<s.h;y++) for(let x=0;x<s.w;x++){
-      const X=ox+x*C, Y=oy+y*C, k=x+','+y;
+      const X=ox+(side?y:x)*C, Y=oy+(side?x:y)*C, k=x+','+y;
       if(s.walls.has(k)) drawWall(X,Y,C);
       else { drawFloor(X,Y,C); if(s.plates.has(k)) drawPlate(X,Y,C,pulse); }
     }
     // drums
-    s.drums.forEach(k=>{ const [dx,dy]=k.split(',').map(Number); const X=ox+dx*C, Y=oy+dy*C;
+    s.drums.forEach(k=>{ const [dx,dy]=k.split(',').map(Number); const X=ox+(side?dy:dx)*C, Y=oy+(side?dx:dy)*C;
       const onPlate=s.plates.has(k);
       let flash=0; if(s.pushFlash && s.pushFlash.x===dx && s.pushFlash.y===dy){ flash=Math.max(0,1-(s.timeMs-s.pushFlash.t)/220); }
       drawDrum(X,Y,C,onPlate,flash); });
     // player
-    drawPlayer(ox+s.player.x*C, oy+s.player.y*C, C);
+    drawPlayer(ox+(side?s.player.y:s.player.x)*C, oy+(side?s.player.x:s.player.y)*C, C);
 
     // top HUD strip
     ctx.fillStyle='rgba(0,0,0,.35)'; ctx.fillRect(0,0,CW,TOP);
@@ -1710,9 +1720,9 @@ if(!HEADLESS){
   const held={u:false,d:false,l:false,r:false}, stack=[];
   function push(x){ const i=stack.indexOf(x); if(i>=0)stack.splice(i,1); stack.push(x); }
   function drop(x){ const i=stack.indexOf(x); if(i>=0)stack.splice(i,1); }
-  function setHeld(d,on){ if(on){ if(!held[d]){ held[d]=true; push(d); if(active && !s.cleared) s.reqMove=d; } } else { held[d]=false; drop(d); } }
+  function setHeld(d,on){ if(on){ if(!held[d]){ held[d]=true; push(d); if(active && !s.cleared) s.reqMove=SCR(d); } } else { held[d]=false; drop(d); } }
   function apply(){ if(!active){ s.inDX=0; s.inDY=0; return; }
-    const t=stack.length?stack[stack.length-1]:''; s.inDX=0; s.inDY=0;
+    const t=stack.length?SCR(stack[stack.length-1]):''; s.inDX=0; s.inDY=0;
     if(t==='l')s.inDX=-1; else if(t==='r')s.inDX=1; else if(t==='u')s.inDY=-1; else if(t==='d')s.inDY=1; }
   function bind(id,d){ const el=document.getElementById(id); if(!el)return;
     const on=e=>{e.preventDefault(); el.classList.add('on'); setHeld(d,true);},
@@ -1741,20 +1751,20 @@ if(!HEADLESS){
   cv.addEventListener('pointerup',e=>{ if(!sp) return; const dx=e.clientX-sp.x, dy=e.clientY-sp.y, ad=Math.abs(dx), ay=Math.abs(dy);
     const thr=Math.max(18, cv.getBoundingClientRect().width*0.05);
     if(ad<thr && ay<thr){ if(active && s.cleared) s.reqNext=true; }        // tap
-    else if(active && !s.cleared){ s.reqMove = (ad>ay) ? (dx<0?'l':'r') : (dy<0?'u':'d'); }
+    else if(active && !s.cleared){ s.reqMove = SCR((ad>ay) ? (dx<0?'l':'r') : (dy<0?'u':'d')); }
     sp=null; });
 
   /* ================= ENGINE CONTRACT ==================================== */
   function startRun(){ s=freshRun(); active=true; prevPhase='play'; rulesO.classList.remove('show'); overO.classList.remove('show'); paidO.classList.remove('show'); }
-  function idleForPaid(){ s=freshRun(); active=false; }
-  function resumeFree(){ s=freshRun(); active=true; prevPhase='play'; overO.classList.remove('show'); paidO.classList.remove('show'); }
+  function idleForPaid(){ s=freshRun(); active=false; fitCanvas(); }
+  function resumeFree(){ s=freshRun(); active=true; fitCanvas(); prevPhase='play'; overO.classList.remove('show'); paidO.classList.remove('show'); }
   /* THE BAY COUNT IS PUBLISHED, never written down twice. The pack went 12 ->
      24 bays on 2026-09-22 and SIX hard-coded 12s stayed behind: the HUD read
      "BAY 01/12" over a 24-bay pack, the rules promised VAULT CLEAR for twelve,
      and the PAID run-over card declared `res.bays>=12 ? 'VAULT CLEAR'` — so a
      paying player was told they had cleared the vault at the half-way point. */
   window.DRUMPUSHEngine = { start:startRun, idle:idleForPaid, resumeFree:resumeFree, state:()=>s, bays:LEVELS.length,
-    move:d=>{ if(active) s.reqMove=d; }, undo:()=>{ if(active) s.reqUndo=true; },
+    move:d=>{ if(active) s.reqMove=SCR(d); }, turned:turned, undo:()=>{ if(active) s.reqUndo=true; },
     next:()=>{ if(active) s.reqNext=true; }, restartBay:restartBay };
 
   function endRun(){ active=false; syncHUD();
